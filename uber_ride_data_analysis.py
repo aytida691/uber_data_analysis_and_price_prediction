@@ -1,23 +1,32 @@
 import pandas as pd
 import matplotlib.pyplot as plt
 import seaborn as sns
+import streamlit as st
+import os
 
 # Load CSV
-file_path = "UberDataset.csv"  # Make sure the file name and path are correct
+file_path = "UberDataset.csv"
 df = pd.read_csv(file_path)
+df["PURPOSE"] = df["PURPOSE"].replace({
+    "Errand": "Errand/Supplies"
+})
 
-# Clean column names
+# Normalize column names
 df.columns = [col.strip().title().replace("_", " ") for col in df.columns]
 
-# Check for required columns
+# Fix category text issues
+if "Category" in df.columns:
+    df["Category"] = df["Category"].astype(str).str.strip().str.title()
+
+# Required columns
 required_columns = ["Start Date", "Category", "Miles", "Purpose"]
 missing_cols = [col for col in required_columns if col not in df.columns]
 
 if missing_cols:
-    print(f"❌ Missing columns in the dataset: {missing_cols}")
-    exit()
+    st.error(f"❌ Missing columns in the dataset: {missing_cols}")
+    st.stop()
 
-# Drop rows with missing values in critical fields
+# Drop rows with missing values
 df = df.dropna(subset=required_columns)
 
 # Convert Start Date to datetime
@@ -29,111 +38,169 @@ df["Hour"] = df["Start Date"].dt.hour
 df["DayOfWeek"] = df["Start Date"].dt.day_name()
 df["Month"] = df["Start Date"].dt.month_name()
 
-# Calculate Fare as $3 per mile
+# Calculate Fare (example: $3 per mile)
 df["Fare"] = df["Miles"] * 3
 
-# Menu display
-def show_menu():
-    print("\n📊 Uber Ride Data Analysis Options:")
-    print("1. Show number of rides by Category")
-    print("2. Show total fare by Purpose")
-    print("3. Show number of rides by Day of Week")
-    print("4. Show number of rides by Month")
-    print("5. Show number of rides by Hour")
-    print("6. Predict average ride cost for specific Hour/Day/Month")
-    print("7. Exit")
+# Create output folder
+os.makedirs("outputs", exist_ok=True)
 
-# Visualization functions
+# --- Sidebar menu ---
+st.sidebar.title("📊 Uber Ride Data Analysis")
+menu = st.sidebar.radio(
+    "Select an option:",
+    [
+        "Number of rides by Category",
+        "Total fare by Purpose",
+        "Number of rides by Day of Week",
+        "Number of rides by Month",
+        "Number of rides by Hour",
+        "Predict average ride cost",
+    ]
+)
+
+# --- Plotting functions ---
 def plot_rides_by_category():
+    fig, ax = plt.subplots()
     category_counts = df["Category"].value_counts()
-    category_counts.plot(kind="bar", title="Number of Rides by Category", color="skyblue")
-    plt.xlabel("Category")
-    plt.ylabel("Number of Rides")
-    plt.tight_layout()
-    plt.show()
+
+    if category_counts.empty:
+        st.warning("⚠️ No category data available in the dataset.")
+        return
+
+    category_counts.plot(kind="bar", color="skyblue", ax=ax)
+    ax.set_title("Number of Rides by Category")
+    ax.set_xlabel("Category")
+    ax.set_ylabel("Number of Rides")
+    st.pyplot(fig)
+
+    # Show exact counts as a table
+    st.subheader("📋 Category Ride Counts")
+    st.write(category_counts)
+
 
 def plot_fare_by_purpose():
+    fig, ax = plt.subplots()
     purpose_fare = df.groupby("Purpose")["Fare"].sum().sort_values()
-    purpose_fare.plot(kind="barh", title="Total Fare by Purpose", color="green")
-    plt.xlabel("Total Fare ($)")
-    plt.ylabel("Purpose")
-    plt.tight_layout()
-    plt.show()
+
+    if purpose_fare.empty:
+        st.warning("⚠️ No purpose data available in the dataset.")
+        return
+
+    purpose_fare.plot(kind="barh", color="green", ax=ax)
+    ax.set_title("Total Fare by Purpose")
+    ax.set_xlabel("Total Fare ($)")
+    ax.set_ylabel("Purpose")
+    st.pyplot(fig)
+
+    st.subheader("📋 Purpose Fare Totals")
+    st.write(purpose_fare)
+
 
 def plot_rides_by_day():
-    order = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+    fig, ax = plt.subplots()
+    order = ["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"]
     day_counts = df["DayOfWeek"].value_counts().reindex(order)
-    sns.barplot(x=day_counts.index, y=day_counts.values, palette="pastel")
-    plt.title("Number of Rides by Day of Week")
+
+    if day_counts.empty:
+        st.warning("⚠️ No day-of-week data available.")
+        return
+
+    sns.barplot(x=day_counts.index, y=day_counts.values, palette="pastel", ax=ax)
+    ax.set_title("Number of Rides by Day of Week")
+    ax.set_ylabel("Number of Rides")
     plt.xticks(rotation=45)
-    plt.ylabel("Number of Rides")
-    plt.tight_layout()
-    plt.show()
+    st.pyplot(fig)
+
+    st.subheader("📋 Day Ride Counts")
+    st.write(day_counts)
+
 
 def plot_rides_by_month():
-    month_order = [
-        "January", "February", "March", "April", "May", "June",
-        "July", "August", "September", "October", "November", "December"
-    ]
+    fig, ax = plt.subplots()
+    month_order = ["January","February","March","April","May","June",
+                   "July","August","September","October","November","December"]
     month_counts = df["Month"].value_counts().reindex(month_order).dropna()
-    month_counts.plot(kind="bar", title="Number of Rides by Month", color="orange")
-    plt.ylabel("Number of Rides")
+
+    if month_counts.empty:
+        st.warning("⚠️ No month data available.")
+        return
+
+    month_counts.plot(kind="bar", color="orange", ax=ax)
+    ax.set_title("Number of Rides by Month")
+    ax.set_ylabel("Number of Rides")
     plt.xticks(rotation=45)
-    plt.tight_layout()
-    plt.show()
+    st.pyplot(fig)
+
+    st.subheader("📋 Month Ride Counts")
+    st.write(month_counts)
+
 
 def plot_rides_by_hour():
+    fig, ax = plt.subplots()
     hour_counts = df["Hour"].value_counts().sort_index()
-    hour_counts.plot(kind="line", title="Rides by Hour of Day", marker='o')
-    plt.xlabel("Hour of Day")
-    plt.ylabel("Number of Rides")
-    plt.grid(True)
-    plt.tight_layout()
-    plt.show()
+
+    if hour_counts.empty:
+        st.warning("⚠️ No hour data available.")
+        return
+
+    hour_counts.plot(kind="line", marker="o", ax=ax)
+    ax.set_title("Rides by Hour of Day")
+    ax.set_xlabel("Hour")
+    ax.set_ylabel("Number of Rides")
+    ax.grid(True)
+    st.pyplot(fig)
+
+    st.subheader("📋 Hour Ride Counts")
+    st.write(hour_counts)
+
 
 def predict_average_cost():
-    print("\n🧮 Predict Average Ride Cost")
-    mode = input("Choose filter - hour / day / month: ").strip().lower()
+    st.subheader("🧮 Predict Average Ride Cost")
 
-    if mode == "hour":
-        try:
-            h = int(input("Enter hour (0–23): "))
-            avg = df[df["Hour"] == h]["Fare"].mean()
-            print(f"Average cost of ride at {h}:00 = ${avg:.2f}" if not pd.isna(avg) else "No data for this hour.")
-        except:
-            print("Invalid hour.")
+    # User selects filters
+    hour_filter = st.checkbox("Filter by Hour")
+    day_filter = st.checkbox("Filter by Day")
+    month_filter = st.checkbox("Filter by Month")
 
-    elif mode == "day":
-        day = input("Enter day (e.g., Monday): ").strip().title()
-        avg = df[df["DayOfWeek"] == day]["Fare"].mean()
-        print(f"Average cost of ride on {day} = ${avg:.2f}" if not pd.isna(avg) else "No data for this day.")
+    filtered_df = df.copy()
 
-    elif mode == "month":
-        month = input("Enter month (e.g., January): ").strip().title()
-        avg = df[df["Month"] == month]["Fare"].mean()
-        print(f"Average cost of ride in {month} = ${avg:.2f}" if not pd.isna(avg) else "No data for this month.")
+    if hour_filter:
+        hour = st.slider("Select Hour (0–23)", 0, 23, 8)
+        filtered_df = filtered_df[filtered_df["Hour"] == hour]
+
+    if day_filter:
+        day = st.selectbox("Select Day:", 
+                           ["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"])
+        filtered_df = filtered_df[filtered_df["DayOfWeek"] == day]
+
+    if month_filter:
+        month = st.selectbox("Select Month:", 
+                             ["January","February","March","April","May","June",
+                              "July","August","September","October","November","December"])
+        filtered_df = filtered_df[filtered_df["Month"] == month]
+
+    # Calculate average fare
+    avg = filtered_df["Fare"].mean()
+    if pd.isna(avg) or len(filtered_df) == 0:
+        st.warning("⚠️ No data for this selection.")
     else:
-        print("Invalid option.")
+        st.success(f"Average ride cost = ${avg:.2f} (based on {len(filtered_df)} rides)")
 
-# Main loop
-while True:
-    show_menu()
-    choice = input("\nEnter your choice (1–7): ").strip()
+        # Optional: show filtered rides
+        with st.expander("🔍 Show filtered rides"):
+            st.write(filtered_df[["Start Date", "Category", "Miles", "Fare", "Purpose"]])
 
-    if choice == "1":
-        plot_rides_by_category()
-    elif choice == "2":
-        plot_fare_by_purpose()
-    elif choice == "3":
-        plot_rides_by_day()
-    elif choice == "4":
-        plot_rides_by_month()
-    elif choice == "5":
-        plot_rides_by_hour()
-    elif choice == "6":
-        predict_average_cost()
-    elif choice == "7":
-        print("Exiting. Goodbye! 👋")
-        break
-    else:
-        print("Invalid choice. Please try again.")
+
+# --- Run selected option ---
+if menu == "Number of rides by Category":
+    plot_rides_by_category()
+elif menu == "Total fare by Purpose":
+    plot_fare_by_purpose()
+elif menu == "Number of rides by Day of Week":
+    plot_rides_by_day()
+elif menu == "Number of rides by Month":
+    plot_rides_by_month()
+elif menu == "Number of rides by Hour":
+    plot_rides_by_hour()
+elif menu == "Predict average ride cost":
+    predict_average_cost()
